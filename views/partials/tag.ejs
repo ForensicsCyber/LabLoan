@@ -1,0 +1,20 @@
+<article class="tag tag-<%= it.status %>">
+  <header class="tag-head">
+    <span class="tag-hole" aria-hidden="true"></span>
+    <span class="tag-id">LAB-<%= String(it.id).padStart(4, '0') %></span>
+    <span class="tag-cat"><%= it.category %></span>
+  </header>
+  <div class="tag-body">
+    <h3><%= it.name %></h3>
+    <p><%= it.description %></p>
+    <p class="state state-<%= it.status %>"><%= { available: 'Available', on_loan: 'On loan', maintenance: 'In maintenance' }[it.status] %></p>
+  </div>
+  <% if (user.role === 'student' && it.status === 'available') { %>
+    <footer class="tag-foot"><a class="btn btn-dark btn-sm" href="/loans/new?equipment=<%= it.id %>">Request this</a></footer>
+  <% } else if (user.role !== 'student') { %>
+    <footer class="tag-foot">
+      <a class="btn btn-sm" href="/equipment/<%= it.id %>/edit">Edit</a>
+      <form method="post" action="/equipment/<%= it.id %>/delete"><button class="btn btn-sm btn-quiet-danger">Delete</button></form>
+    </footer>
+  <% } %>
+</article>

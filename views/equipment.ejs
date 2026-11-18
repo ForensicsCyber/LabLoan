@@ -1,0 +1,18 @@
+<%- include('partials/header') %>
+<header class="page-head">
+  <h1>Equipment</h1>
+  <% if (user.role !== 'student') { %><a class="btn btn-dark" href="/equipment/new">Add equipment</a><% } %>
+</header>
+<form class="search" method="get" action="/equipment" role="search">
+  <label class="sr-only" for="q">Search equipment</label>
+  <input id="q" name="q" value="<%= q %>" placeholder="Search by name or category">
+  <button class="btn">Search</button>
+</form>
+<% if (items.length) { %>
+<div class="tags">
+  <% items.forEach(function (it) { %><%- include('partials/tag', { it: it }) %><% }) %>
+</div>
+<% } else { %>
+<p class="empty"><% if (q) { %>Nothing matches “<%= q %>”. Try a broader term, such as a category name.<% } else { %>The catalogue is empty.<% } %></p>
+<% } %>
+<%- include('partials/footer') %>

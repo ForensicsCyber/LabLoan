@@ -1,0 +1,16 @@
+<%- include('partials/header') %>
+<header class="page-head"><h1><%= title %></h1></header>
+<form method="post" action="<%= item.id ? '/equipment/' + item.id : '/equipment' %>" class="form panel">
+  <label>Name <input name="name" value="<%= item.name || '' %>" required></label>
+  <label>Category <input name="category" value="<%= item.category || '' %>" required></label>
+  <label>Description <textarea name="description" rows="3"><%= item.description || '' %></textarea></label>
+  <label>Status
+    <select name="status">
+      <% [['available','Available'],['on_loan','On loan'],['maintenance','In maintenance']].forEach(function (s) { %>
+        <option value="<%= s[0] %>" <%= item.status === s[0] ? 'selected' : '' %>><%= s[1] %></option>
+      <% }) %>
+    </select>
+  </label>
+  <div class="actions"><button class="btn btn-dark">Save equipment</button><a class="btn btn-ghost" href="/equipment">Cancel</a></div>
+</form>
+<%- include('partials/footer') %>

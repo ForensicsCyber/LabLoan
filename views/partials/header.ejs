@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> | LabLoan</title>
+  <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="<%= user ? 'app' : 'public' %>">
+<% if (user) { %>
+<aside class="rail">
+  <a class="brand" href="/dashboard"><span class="brand-tag" aria-hidden="true"></span>LabLoan</a>
+  <nav aria-label="Main">
+    <a href="/dashboard" class="<%= title === 'Dashboard' ? 'on' : '' %>">Overview</a>
+    <a href="/equipment" class="<%= title === 'Equipment' ? 'on' : '' %>">Equipment</a>
+    <a href="/loans" class="<%= /loan/i.test(title) ? 'on' : '' %>"><%= user.role === 'student' ? 'My loans' : 'Loan requests' %></a>
+    <% if (user.role === 'admin') { %><a href="/admin/users" class="<%= title === 'Users' ? 'on' : '' %>">People</a><% } %>
+  </nav>
+  <div class="me">
+    <span class="me-name"><%= user.full_name %></span>
+    <span class="role role-<%= user.role %>"><%= user.role %></span>
+    <form method="post" action="/logout"><button class="link-btn">Sign out</button></form>
+  </div>
+</aside>
+<% } %>
+<main class="main">
+<% if (flash) { %><p class="flash flash-<%= flash.type %>" role="status"><%= flash.text %></p><% } %>

@@ -1,0 +1,20 @@
+{
+  "name": "labloan",
+  "version": "1.0.0",
+  "description": "Lab equipment loan system - DFCS H4013 CA3",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/app.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "ejs": "^7.0.2",
+    "express": "^4.22.3",
+    "express-session": "^1.19.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}

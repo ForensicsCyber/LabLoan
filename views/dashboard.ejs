@@ -1,0 +1,23 @@
+<%- include('partials/header') %>
+<header class="page-head">
+  <h1>Hello, <%= user.full_name.split(' ')[0] %></h1>
+</header>
+<section class="summary">
+  <% if (user.role === 'student') { %>
+    <p class="lede">You have <strong><%= stats.active %></strong> item<%= stats.active === 1 ? '' : 's' %> on loan and <strong><%= stats.pending %></strong> request<%= stats.pending === 1 ? '' : 's' %> waiting for a technician.</p>
+  <% } else { %>
+    <p class="lede"><strong><%= stats.pending %></strong> request<%= stats.pending === 1 ? ' is' : 's are' %> waiting for review, and <strong><%= stats.active %></strong> item<%= stats.active === 1 ? ' is' : 's are' %> out on loan.</p>
+  <% } %>
+  <p class="sub"><%= stats.available %> of <%= stats.equipment %> items in the catalogue are available today.</p>
+</section>
+<section class="next">
+  <% if (user.role === 'student') { %>
+    <a class="next-row" href="/equipment"><span><strong>Find equipment</strong>Browse the catalogue and request an item.</span></a>
+    <a class="next-row" href="/loans"><span><strong>Check my loans</strong>See dates and the status of each request.</span></a>
+  <% } else { %>
+    <a class="next-row" href="/loans"><span><strong>Review requests</strong>Approve or reject pending loans and record returns.</span></a>
+    <a class="next-row" href="/equipment"><span><strong>Manage equipment</strong>Add items, update details and set maintenance status.</span></a>
+    <% if (user.role === 'admin') { %><a class="next-row" href="/admin/users"><span><strong>Manage people</strong>Change roles and remove accounts.</span></a><% } %>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

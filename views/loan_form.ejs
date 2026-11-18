@@ -1,0 +1,19 @@
+<%- include('partials/header') %>
+<header class="page-head"><h1><%= title %></h1></header>
+<form method="post" action="<%= loan.id ? '/loans/' + loan.id : '/loans' %>" class="form panel">
+  <label>Equipment
+    <select name="equipment_id" required>
+      <option value="">Choose an item</option>
+      <% equipment.forEach(function (e) { %>
+        <option value="<%= e.id %>" <%= Number(loan.equipment_id) === e.id ? 'selected' : '' %>><%= e.name %></option>
+      <% }) %>
+    </select>
+  </label>
+  <div class="pair">
+    <label>Collect on <input type="date" name="start_date" value="<%= loan.start_date || '' %>" required></label>
+    <label>Return by <input type="date" name="end_date" value="<%= loan.end_date || '' %>" required></label>
+  </div>
+  <label>What is it for? <textarea name="purpose" rows="3"><%= loan.purpose || '' %></textarea></label>
+  <div class="actions"><button class="btn btn-dark"><%= loan.id ? 'Save changes' : 'Send request' %></button><a class="btn btn-ghost" href="/loans">Cancel</a></div>
+</form>
+<%- include('partials/footer') %>

@@ -1,0 +1,26 @@
+<%- include('partials/header') %>
+<header class="page-head">
+  <h1><%= title %></h1>
+  <% if (user.role === 'student') { %><a class="btn btn-dark" href="/loans/new">Request equipment</a><% } %>
+</header>
+<% if (loans.length) { %>
+<div class="panel table-wrap">
+<table>
+  <thead><tr><th scope="col">Loan</th><th scope="col">Equipment</th><% if (user.role !== 'student') { %><th scope="col">Borrower</th><% } %><th scope="col">Dates</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  <% loans.forEach(function (l) { %>
+    <tr>
+      <td><a class="row-link" href="/loans/<%= l.id %>">#<%= l.id %></a></td>
+      <td><%= l.equipment_name %></td>
+      <% if (user.role !== 'student') { %><td><%= l.borrower %></td><% } %>
+      <td class="nums"><%= l.start_date %> to <%= l.end_date %></td>
+      <td><span class="state state-<%= l.status %>"><%= l.status %></span></td>
+    </tr>
+  <% }) %>
+  </tbody>
+</table>
+</div>
+<% } else { %>
+<p class="empty"><%= user.role === 'student' ? 'You have no loans yet. Find an item in Equipment and request it.' : 'No loan requests yet.' %></p>
+<% } %>
+<%- include('partials/footer') %>

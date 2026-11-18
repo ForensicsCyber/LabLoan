@@ -1,0 +1,18 @@
+<%- include('partials/header') %>
+<div class="gate">
+  <section class="gate-intro">
+    <span class="brand brand-lg"><span class="brand-tag" aria-hidden="true"></span>LabLoan</span>
+    <h1>Borrow kit from the lab.</h1>
+    <p>Request oscilloscopes, dev boards and test laptops for your coursework. Technicians review each request and you collect from the lab desk.</p>
+  </section>
+  <section class="gate-form">
+    <h2>Sign in</h2>
+    <form method="post" action="/login" class="form">
+      <label>Username <input name="username" autocomplete="username" required autofocus></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn btn-dark btn-block">Sign in</button>
+    </form>
+    <p class="hint">New to the lab? <a href="/register">Create a student account</a></p>
+  </section>
+</div>
+<%- include('partials/footer') %>

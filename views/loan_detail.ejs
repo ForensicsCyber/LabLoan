@@ -1,0 +1,31 @@
+<%- include('partials/header') %>
+<header class="page-head page-head-left">
+  <h1>Loan #<%= loan.id %></h1>
+  <span class="state state-<%= loan.status %>"><%= loan.status %></span>
+</header>
+<section class="panel slip">
+  <dl>
+    <dt>Equipment</dt><dd><%= loan.equipment_name %></dd>
+    <dt>Borrower</dt><dd><%= loan.borrower %></dd>
+    <dt>Collect on</dt><dd class="nums"><%= loan.start_date %></dd>
+    <dt>Return by</dt><dd class="nums"><%= loan.end_date %></dd>
+    <dt>Purpose</dt><dd><%= loan.purpose || 'Not given' %></dd>
+    <dt>Requested</dt><dd class="nums"><%= loan.created_at %></dd>
+  </dl>
+  <div class="actions">
+    <% if (user.role !== 'student') { %>
+      <% if (loan.status === 'pending') { %>
+        <form method="post" action="/loans/<%= loan.id %>/status"><input type="hidden" name="status" value="approved"><button class="btn btn-dark">Approve</button></form>
+        <form method="post" action="/loans/<%= loan.id %>/status"><input type="hidden" name="status" value="rejected"><button class="btn btn-quiet-danger">Reject</button></form>
+      <% } else if (loan.status === 'approved') { %>
+        <form method="post" action="/loans/<%= loan.id %>/status"><input type="hidden" name="status" value="returned"><button class="btn btn-dark">Mark returned</button></form>
+      <% } %>
+    <% } %>
+    <% if (loan.status === 'pending') { %>
+      <a class="btn" href="/loans/<%= loan.id %>/edit">Edit request</a>
+      <form method="post" action="/loans/<%= loan.id %>/delete"><button class="btn btn-quiet-danger">Delete request</button></form>
+    <% } %>
+    <a class="btn btn-ghost" href="/loans">Back to loans</a>
+  </div>
+</section>
+<%- include('partials/footer') %>
