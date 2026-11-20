@@ -1,15 +1,18 @@
 const path = require('path');
 const express = require('express');
-const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const { createSessionSecurity } = require('./security/session');
+
+// SEC-05: validates SESSION_SECRET and timeouts; throws (app refuses to start) if invalid.
+const sessions = createSessionSecurity();
 
 const app = express();
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
-app.use(session({ secret: 'labloan-secret', resave: false, saveUninitialized: false }));
+app.use(sessions.middleware);
 
 // Make the logged-in user and flash message available to every view
 app.use((req, res, next) => {
@@ -39,15 +42,18 @@ const isStaff = (u) => u && (u.role === 'technician' || u.role === 'admin');
 app.get('/', (req, res) => res.redirect(req.session.user ? '/dashboard' : '/login'));
 
 app.get('/login', (req, res) => res.render('login', { title: 'Sign in' }));
-app.post('/login', (req, res) => {
+app.post('/login', (req, res, next) => {
   const { username, password } = req.body;
   const u = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
   if (!u || !bcrypt.compareSync(password || '', u.password_hash)) {
     flash(req, 'error', 'Invalid username or password.');
     return res.redirect('/login');
   }
-  req.session.user = { id: u.id, username: u.username, full_name: u.full_name, role: u.role };
-  res.redirect('/dashboard');
+  const user = { id: u.id, username: u.username, full_name: u.full_name, role: u.role };
+  sessions.establishSession(req, user, (err) => {
+    if (err) return next(err);
+    res.redirect('/dashboard');
+  });
 });
 
 app.get('/register', (req, res) => res.render('register', { title: 'Create account' }));
@@ -68,7 +74,8 @@ app.post('/register', (req, res) => {
   res.redirect('/login');
 });
 
-app.post('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));
+app.post('/logout', (req, res, next) =>
+  sessions.endSession(req, res, (err) => (err ? next(err) : res.redirect('/login'))));
 
 // ---------- Dashboard ----------
 app.get('/dashboard', requireLogin, (req, res) => {

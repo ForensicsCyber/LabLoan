@@ -4,7 +4,7 @@
   "description": "Lab equipment loan system - DFCS H4013 CA3",
   "main": "src/app.js",
   "scripts": {
-    "start": "node src/app.js"
+    "start": "node --env-file=.env src/app.js"
   },
   "license": "ISC",
   "dependencies": {
