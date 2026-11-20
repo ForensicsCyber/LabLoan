@@ -1,6 +1,6 @@
 <%- include('partials/header') %>
 <header class="page-head"><h1><%= title %></h1></header>
-<form method="post" action="<%= item.id ? '/equipment/' + item.id : '/equipment' %>" class="form panel">
+<form method="post" action="<%= item.id ? '/equipment/' + item.id : '/equipment' %>" class="form panel"><%- include('partials/csrf') %>
   <label>Name <input name="name" value="<%= item.name || '' %>" required></label>
   <label>Category <input name="category" value="<%= item.category || '' %>" required></label>
   <label>Description <textarea name="description" rows="3"><%= item.description || '' %></textarea></label>

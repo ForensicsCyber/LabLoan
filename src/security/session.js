@@ -108,6 +108,10 @@ function createSessionSecurity(env = process.env) {
 
   return {
     config,
+    // SEC-06: exposed separately so the CSRF check can run after the session is loaded
+    // but before enforceTimeouts (a forged POST then gets 403 even on an expired session).
+    store: sessionMiddleware,
+    enforceTimeouts,
     middleware: [sessionMiddleware, enforceTimeouts],
     establishSession,
     endSession,

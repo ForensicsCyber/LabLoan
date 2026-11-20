@@ -7,7 +7,7 @@
   </section>
   <section class="gate-form">
     <h2>Create account</h2>
-    <form method="post" action="/register" class="form">
+    <form method="post" action="/register" class="form"><%- include('partials/csrf') %>
       <label>Full name <input name="full_name" autocomplete="name" required></label>
       <label>Username <input name="username" autocomplete="username" required></label>
       <label>Password <input name="password" type="password" autocomplete="new-password" required></label>

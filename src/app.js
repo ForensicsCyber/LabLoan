@@ -3,16 +3,23 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
 const { createSessionSecurity } = require('./security/session');
+const { csrfProtection, keepCsrfTokenAcrossRegenerate } = require('./security/csrf');
+const { applySecurityHeaders } = require('./security/headers');
 
 // SEC-05: validates SESSION_SECRET and timeouts; throws (app refuses to start) if invalid.
 const sessions = createSessionSecurity();
 
 const app = express();
+// SEC-06: first, so every response (static files and error pages too) gets the headers.
+applySecurityHeaders(app);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
-app.use(sessions.middleware);
+app.use(sessions.store);
+// SEC-06: after body parsing and session loading, before timeouts and every route.
+app.use(csrfProtection);
+app.use(sessions.enforceTimeouts);
 
 // Make the logged-in user and flash message available to every view
 app.use((req, res, next) => {
@@ -50,8 +57,10 @@ app.post('/login', (req, res, next) => {
     return res.redirect('/login');
   }
   const user = { id: u.id, username: u.username, full_name: u.full_name, role: u.role };
+  const restoreCsrfToken = keepCsrfTokenAcrossRegenerate(req);
   sessions.establishSession(req, user, (err) => {
     if (err) return next(err);
+    restoreCsrfToken();
     res.redirect('/dashboard');
   });
 });

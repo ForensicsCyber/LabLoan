@@ -14,7 +14,7 @@
   <% } else if (user.role !== 'student') { %>
     <footer class="tag-foot">
       <a class="btn btn-sm" href="/equipment/<%= it.id %>/edit">Edit</a>
-      <form method="post" action="/equipment/<%= it.id %>/delete"><button class="btn btn-sm btn-quiet-danger">Delete</button></form>
+      <form method="post" action="/equipment/<%= it.id %>/delete"><%- include('csrf') %><button class="btn btn-sm btn-quiet-danger">Delete</button></form>
     </footer>
   <% } %>
 </article>

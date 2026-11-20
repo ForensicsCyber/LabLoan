@@ -8,14 +8,14 @@
     <tr>
       <td><%= u.full_name %></td><td><%= u.username %></td>
       <td>
-        <form class="inline" method="post" action="/admin/users/<%= u.id %>/role">
+        <form class="inline" method="post" action="/admin/users/<%= u.id %>/role"><%- include('partials/csrf') %>
           <label class="sr-only" for="role-<%= u.id %>">Role for <%= u.username %></label>
           <select id="role-<%= u.id %>" name="role"><% ['student','technician','admin'].forEach(function (r) { %><option <%= u.role === r ? 'selected' : '' %>><%= r %></option><% }) %></select>
           <button class="btn btn-sm">Save role</button>
         </form>
       </td>
       <td class="nums"><%= u.created_at.slice(0, 10) %></td>
-      <td class="right"><form method="post" action="/admin/users/<%= u.id %>/delete"><button class="btn btn-sm btn-quiet-danger">Remove</button></form></td>
+      <td class="right"><form method="post" action="/admin/users/<%= u.id %>/delete"><%- include('partials/csrf') %><button class="btn btn-sm btn-quiet-danger">Remove</button></form></td>
     </tr>
   <% }) %>
   </tbody>

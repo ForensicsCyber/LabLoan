@@ -1,6 +1,6 @@
 <%- include('partials/header') %>
 <header class="page-head"><h1><%= title %></h1></header>
-<form method="post" action="<%= loan.id ? '/loans/' + loan.id : '/loans' %>" class="form panel">
+<form method="post" action="<%= loan.id ? '/loans/' + loan.id : '/loans' %>" class="form panel"><%- include('partials/csrf') %>
   <label>Equipment
     <select name="equipment_id" required>
       <option value="">Choose an item</option>

@@ -15,15 +15,15 @@
   <div class="actions">
     <% if (user.role !== 'student') { %>
       <% if (loan.status === 'pending') { %>
-        <form method="post" action="/loans/<%= loan.id %>/status"><input type="hidden" name="status" value="approved"><button class="btn btn-dark">Approve</button></form>
-        <form method="post" action="/loans/<%= loan.id %>/status"><input type="hidden" name="status" value="rejected"><button class="btn btn-quiet-danger">Reject</button></form>
+        <form method="post" action="/loans/<%= loan.id %>/status"><%- include('partials/csrf') %><input type="hidden" name="status" value="approved"><button class="btn btn-dark">Approve</button></form>
+        <form method="post" action="/loans/<%= loan.id %>/status"><%- include('partials/csrf') %><input type="hidden" name="status" value="rejected"><button class="btn btn-quiet-danger">Reject</button></form>
       <% } else if (loan.status === 'approved') { %>
-        <form method="post" action="/loans/<%= loan.id %>/status"><input type="hidden" name="status" value="returned"><button class="btn btn-dark">Mark returned</button></form>
+        <form method="post" action="/loans/<%= loan.id %>/status"><%- include('partials/csrf') %><input type="hidden" name="status" value="returned"><button class="btn btn-dark">Mark returned</button></form>
       <% } %>
     <% } %>
     <% if (loan.status === 'pending') { %>
       <a class="btn" href="/loans/<%= loan.id %>/edit">Edit request</a>
-      <form method="post" action="/loans/<%= loan.id %>/delete"><button class="btn btn-quiet-danger">Delete request</button></form>
+      <form method="post" action="/loans/<%= loan.id %>/delete"><%- include('partials/csrf') %><button class="btn btn-quiet-danger">Delete request</button></form>
     <% } %>
     <a class="btn btn-ghost" href="/loans">Back to loans</a>
   </div>
