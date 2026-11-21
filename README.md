@@ -8,10 +8,24 @@ LabLoan lets students borrow department lab equipment (dev boards, test gear, la
 
 Requires Node.js 22.13 or later. No build tools are needed.
 
-```bash
+```powershell
 npm install
+Copy-Item .env.example .env   # Mac/Linux: cp .env.example .env
+```
+
+Open `.env` and set `SESSION_SECRET` to a long random value (at least 32 characters). Generate one with:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+Then start the app:
+
+```powershell
 npm start          # http://localhost:3000
 ```
+
+The app refuses to start without a valid `SESSION_SECRET`. Never commit `.env`; it is git-ignored.
 
 The SQLite database (`labloan.db`) is created and seeded with synthetic data on first run. Delete the file to reset.
 
@@ -37,6 +51,7 @@ The SQLite database (`labloan.db`) is created and seeded with synthetic data on 
 
 - **View:** EJS server-rendered templates (`views/`), CSS (`public/style.css`)
 - **Server:** Node.js and Express 4 (`src/app.js`), cookie-based sessions (`express-session`)
+- **Security:** session lifecycle (`src/security/session.js`), CSRF protection (`src/security/csrf.js`) and security headers (`src/security/headers.js`)
 - **Persistence:** SQLite via Node's built-in `node:sqlite` module (`src/db.js`), with tables `users`, `equipment` and `loans`
 
 ## Versions
@@ -59,6 +74,7 @@ The SQLite database (`labloan.db`) is created and seeded with synthetic data on 
 | express-session | 1.19.0 | MIT |
 | ejs | 7.0.2 | Apache-2.0 |
 | bcryptjs | 3.0.3 | BSD-3-Clause |
+| helmet | 8.3.0 | MIT |
 | Archivo typeface (self-hosted, `public/fonts/`) | 5.3.0 (Fontsource) | SIL OFL 1.1 |
 
 All data is synthetic. Run locally only.
