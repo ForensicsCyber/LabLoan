@@ -7,6 +7,9 @@
   </section>
   <section class="gate-form">
     <h2>Create account</h2>
+    <% if (flash) { %>
+      <p role="alert" class="hint"><%= flash.text %></p>
+    <% } %>
     <form method="post" action="/register" class="form"><%- include('partials/csrf') %>
       <label>Full name <input name="full_name" autocomplete="name" required></label>
       <label>Username <input name="username" autocomplete="username" required></label>

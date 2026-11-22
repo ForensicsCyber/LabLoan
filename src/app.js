@@ -1,6 +1,6 @@
 const path = require('path');
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const { validatePassword, hashPassword, verifyPassword } = require('./security/password');
 const db = require('./db');
 const { createSessionSecurity } = require('./security/session');
 const { csrfProtection, keepCsrfTokenAcrossRegenerate } = require('./security/csrf');
@@ -52,7 +52,7 @@ app.get('/login', (req, res) => res.render('login', { title: 'Sign in' }));
 app.post('/login', (req, res, next) => {
   const { username, password } = req.body;
   const u = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
-  if (!u || !bcrypt.compareSync(password || '', u.password_hash)) {
+  if (!u || !verifyPassword(typeof password === 'string' ? password : '', u.password_hash)) {
     flash(req, 'error', 'Invalid username or password.');
     return res.redirect('/login');
   }
@@ -68,17 +68,26 @@ app.post('/login', (req, res, next) => {
 app.get('/register', (req, res) => res.render('register', { title: 'Create account' }));
 app.post('/register', (req, res) => {
   const { username, full_name, password } = req.body;
-  if (!username || !full_name || !password) {
-    flash(req, 'error', 'All fields are required.');
+
+  if (!username || !full_name || typeof password !== 'string' || password.length === 0) {
+    flash(req, 'error', 'Please provide your full name, username and password.');
     return res.redirect('/register');
   }
+
+  const passwordErrors = validatePassword(password, username);
+  if (passwordErrors.length > 0) {
+    flash(req, 'error', passwordErrors.join(' '));
+    return res.redirect('/register');
+  }
+
   try {
     db.prepare('INSERT INTO users (username, full_name, password_hash) VALUES (?,?,?)')
-      .run(username, full_name, bcrypt.hashSync(password, 10));
+      .run(username, full_name, hashPassword(password));
   } catch (e) {
     flash(req, 'error', 'Username already taken.');
     return res.redirect('/register');
   }
+
   flash(req, 'success', 'Account created. Please sign in.');
   res.redirect('/login');
 });
