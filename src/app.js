@@ -5,6 +5,8 @@ const db = require('./db');
 const { createSessionSecurity } = require('./security/session');
 const { csrfProtection, keepCsrfTokenAcrossRegenerate } = require('./security/csrf');
 const { applySecurityHeaders } = require('./security/headers');
+// SEC-03: object-level access control on loans.
+const { isStaff, denyLoan, requireLoanAccess, loanWriteScope } = require('./security/access');
 
 // SEC-05: validates SESSION_SECRET and timeouts; throws (app refuses to start) if invalid.
 const sessions = createSessionSecurity();
@@ -43,7 +45,7 @@ function requireRole(...roles) {
     next();
   };
 }
-const isStaff = (u) => u && (u.role === 'technician' || u.role === 'admin');
+// isStaff now comes from ./security/access (single definition, same logic as before).
 
 // ---------- Auth ----------
 app.get('/', (req, res) => res.redirect(req.session.user ? '/dashboard' : '/login'));
@@ -154,6 +156,7 @@ app.post('/equipment/:id/delete', requireLogin, requireRole('technician', 'admin
 const loanQuery = `SELECT l.*, e.name AS equipment_name, u.full_name AS borrower
   FROM loans l JOIN equipment e ON e.id = l.equipment_id JOIN users u ON u.id = l.user_id`;
 
+// SEC-03: students only ever get their own rows; staff get all rows.
 app.get('/loans', requireLogin, (req, res) => {
   const u = req.session.user;
   const loans = isStaff(u)
@@ -167,6 +170,7 @@ app.get('/loans/new', requireLogin, (req, res) => {
   res.render('loan_form', { title: 'Request a loan', loan: { equipment_id: Number(req.query.equipment) || '' }, equipment });
 });
 
+// SEC-03: the owner is always the session user, never a value from the request body.
 app.post('/loans', requireLogin, (req, res) => {
   const { equipment_id, start_date, end_date, purpose } = req.body;
   db.prepare('INSERT INTO loans (user_id, equipment_id, start_date, end_date, purpose) VALUES (?,?,?,?,?)')
@@ -175,34 +179,41 @@ app.post('/loans', requireLogin, (req, res) => {
   res.redirect('/loans');
 });
 
-app.get('/loans/:id', requireLogin, (req, res) => {
-  const loan = db.prepare(`${loanQuery} WHERE l.id = ?`).get(req.params.id);
-  if (!loan) return res.status(404).render('error', { title: 'Not found', message: 'Loan not found.' });
+// SEC-03: every route below that takes a loan id runs requireLoanAccess first.
+// It answers 404 (same page as "not found") unless the user owns the loan or is staff.
+app.get('/loans/:id', requireLogin, requireLoanAccess, (req, res) => {
+  const loan = db.prepare(`${loanQuery} WHERE l.id = ?`).get(req.loan.id);
+  if (!loan) return denyLoan(res);
   res.render('loan_detail', { title: `Loan #${loan.id}`, loan });
 });
 
-app.get('/loans/:id/edit', requireLogin, (req, res) => {
-  const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
-  if (!loan) return res.status(404).render('error', { title: 'Not found', message: 'Loan not found.' });
+app.get('/loans/:id/edit', requireLogin, requireLoanAccess, (req, res) => {
   const equipment = db.prepare('SELECT * FROM equipment ORDER BY name').all();
-  res.render('loan_form', { title: 'Edit loan request', loan, equipment });
+  res.render('loan_form', { title: 'Edit loan request', loan: req.loan, equipment });
 });
 
-app.post('/loans/:id', requireLogin, (req, res) => {
+app.post('/loans/:id', requireLogin, requireLoanAccess, (req, res) => {
   const { equipment_id, start_date, end_date, purpose } = req.body;
-  db.prepare('UPDATE loans SET equipment_id=?, start_date=?, end_date=?, purpose=? WHERE id=?')
-    .run(equipment_id, start_date, end_date, purpose, req.params.id);
+  const scope = loanWriteScope(req.session.user);
+  const result = db
+    .prepare(`UPDATE loans SET equipment_id=?, start_date=?, end_date=?, purpose=? WHERE id=?${scope.sql}`)
+    .run(equipment_id, start_date, end_date, purpose, req.loan.id, ...scope.params);
+  if (Number(result.changes) === 0) return denyLoan(res);
   flash(req, 'success', 'Loan request updated.');
-  res.redirect(`/loans/${req.params.id}`);
+  res.redirect(`/loans/${req.loan.id}`);
 });
 
-app.post('/loans/:id/delete', requireLogin, (req, res) => {
-  db.prepare('DELETE FROM loans WHERE id = ?').run(req.params.id);
+app.post('/loans/:id/delete', requireLogin, requireLoanAccess, (req, res) => {
+  const scope = loanWriteScope(req.session.user);
+  const result = db
+    .prepare(`DELETE FROM loans WHERE id = ?${scope.sql}`)
+    .run(req.loan.id, ...scope.params);
+  if (Number(result.changes) === 0) return denyLoan(res);
   flash(req, 'success', 'Loan request deleted.');
   res.redirect('/loans');
 });
 
-// Staff decision: approve / reject / mark returned
+// Staff decision: approve / reject / mark returned (staff-only, so SEC-03 gives staff access to every loan here)
 app.post('/loans/:id/status', requireLogin, requireRole('technician', 'admin'), (req, res) => {
   const { status } = req.body;
   const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
