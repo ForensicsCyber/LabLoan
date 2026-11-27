@@ -8,22 +8,44 @@
 //
 // The decision is made on the server from the session and the database row. Nothing the
 // client sends (form fields, hidden inputs, other IDs) is used to decide who owns a loan.
+//
+// SEC-04: role and workflow enforcement on the server.
+//
+// Every rule below is decided on the server from the database row, never from a value the
+// client claims. Value checks answer 400, workflow/last-admin conflicts answer 409, and
+// "you may not do that" answers 403. The SQL guards (UPDATE_ROLE_SQL, DELETE_USER_SQL,
+// loanWriteScope) repeat the key rules inside the statement itself, so they still hold if
+// an earlier check is bypassed or the data changed in between.
 
 const db = require('../db');
 
 const STAFF_ROLES = new Set(['technician', 'admin']);
+
+// SEC-04: allowed values. These mirror the CHECK constraints in src/db.js.
+const ROLES = new Set(['student', 'technician', 'admin']);
+const LOAN_STATUSES = new Set(['pending', 'approved', 'rejected', 'returned', 'cancelled']);
+
+// SEC-04: the ONLY permitted loan status transitions (from -> set of allowed targets).
+// A Map/Set is used (not a plain object) so inputs like "constructor" or "__proto__" can
+// never match. Any state missing here (rejected, returned, cancelled) is final.
+const LOAN_TRANSITIONS = new Map([
+  ['pending', new Set(['approved', 'rejected'])],
+  ['approved', new Set(['returned'])],
+]);
 
 function isStaff(user) {
   return Boolean(user) && STAFF_ROLES.has(user.role);
 }
 
 // Accept only plain positive decimal integers ("12"). Anything else ("abc", "1.0", "1 OR 1=1",
-// "-3", "0x1") cannot name a loan, so it is treated as not found.
-function parseLoanId(raw) {
+// "-3", "0x1") cannot name a record, so it is treated as not found.
+function parseId(raw) {
   if (typeof raw !== 'string' || !/^[0-9]{1,15}$/.test(raw)) return null;
   const n = Number(raw);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
+// SEC-03 name kept so existing imports keep working.
+const parseLoanId = parseId;
 
 // Pure decision function. `loan` is a row from the loans table.
 function canAccessLoan(user, loan) {
@@ -41,20 +63,134 @@ function denyLoan(res) {
 // Must run after requireLogin. On success it sets req.loan to the authorised row;
 // handlers must use req.loan.id (a validated integer), never req.params.id.
 function requireLoanAccess(req, res, next) {
-  const id = parseLoanId(req.params.id);
+  const id = parseId(req.params.id);
   const loan = id === null ? undefined : db.prepare('SELECT * FROM loans WHERE id = ?').get(id);
   if (!canAccessLoan(req.session && req.session.user, loan)) return denyLoan(res);
   req.loan = loan;
   next();
 }
 
+// ---------------------------------------------------------------------------------------
+// SEC-04 helpers
+// ---------------------------------------------------------------------------------------
+
+// A "verdict" is either { ok: true } or { ok: false, status, title, message }.
+const OK = Object.freeze({ ok: true });
+function refusal(status, title, message) {
+  return { ok: false, status, title, message };
+}
+
+// Render a refused verdict with its HTTP status (uses the existing 'error' view).
+function sendRefusal(res, verdict) {
+  return res.status(verdict.status).render('error', { title: verdict.title, message: verdict.message });
+}
+
+// 3: role must be exactly one of the allowed strings (arrays/objects/etc. are refused too).
+function checkRoleValue(role) {
+  return typeof role === 'string' && ROLES.has(role)
+    ? OK
+    : refusal(400, 'Bad request', 'Invalid role.');
+}
+
+// 3: status must be exactly one of the allowed strings.
+function checkLoanStatusValue(status) {
+  return typeof status === 'string' && LOAN_STATUSES.has(status)
+    ? OK
+    : refusal(400, 'Bad request', 'Invalid loan status.');
+}
+
+// 2: only pending -> approved|rejected and approved -> returned. Everything else is refused,
+// including no-op changes (approved -> approved) and any move out of a final state.
+function checkLoanTransition(from, to) {
+  const allowed = typeof from === 'string' ? LOAN_TRANSITIONS.get(from) : undefined;
+  if (allowed && typeof to === 'string' && allowed.has(to)) return OK;
+  return refusal(409, 'Not allowed', `A ${from} loan cannot be changed to ${to}.`);
+}
+
+// 4: students may edit or delete a loan only while it is pending (and only their own, which
+// requireLoanAccess has already established). Staff behaviour is unchanged from SEC-03.
+function canModifyLoan(user, loan) {
+  if (!canAccessLoan(user, loan)) return false;
+  if (isStaff(user)) return true;
+  return loan.status === 'pending';
+}
+
+// Route middleware: run after requireLoanAccess on every loan edit/delete route.
+function requireLoanModifiable(req, res, next) {
+  if (!canModifyLoan(req.session && req.session.user, req.loan)) {
+    return res.status(403).render('error', {
+      title: 'Not allowed',
+      message: 'Only pending loan requests can be changed.',
+    });
+  }
+  next();
+}
+
+// 1: privileged routes check the caller's role in the DATABASE, not the role cached in the
+// session. Otherwise a demoted or deleted account would keep its powers until its session
+// expires (and two admins could demote each other and leave no admin). Sets req.actor to the
+// fresh row and refreshes the session copy of the role. Run after requireLogin.
+function requireCurrentRole(...roles) {
+  return (req, res, next) => {
+    const sessionUser = req.session && req.session.user;
+    const row = sessionUser && Number.isInteger(sessionUser.id)
+      ? db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(sessionUser.id)
+      : undefined;
+    if (!row || !roles.includes(row.role)) {
+      return res.status(403).render('error', { title: 'Forbidden', message: 'You do not have access to this page.' });
+    }
+    sessionUser.role = row.role;
+    req.actor = row;
+    next();
+  };
+}
+
+// 5: role change rules. `actor` and `target` are user rows; `adminCount` is the current number
+// of admins. An admin may not change their own role (for an admin that is always a demotion;
+// re-saving "admin" for themselves is a harmless no-op), and the last admin cannot be demoted.
+function checkRoleChange(actor, target, newRole, adminCount) {
+  if (actor.id === target.id && newRole !== target.role) {
+    return refusal(403, 'Not allowed', 'You cannot change your own role.');
+  }
+  if (target.role === 'admin' && newRole !== 'admin' && adminCount <= 1) {
+    return refusal(409, 'Not allowed', 'The last admin cannot be demoted.');
+  }
+  return OK;
+}
+
+// 5: delete rules. Nobody deletes their own account, and the last admin cannot be deleted.
+function checkUserDelete(actor, target, adminCount) {
+  if (actor.id === target.id) {
+    return refusal(403, 'Not allowed', 'You cannot delete your own account.');
+  }
+  if (target.role === 'admin' && adminCount <= 1) {
+    return refusal(409, 'Not allowed', 'The last admin cannot be deleted.');
+  }
+  return OK;
+}
+
+// 5 (defence in depth): these statements only match when at least one admin would remain
+// afterwards, so the "last admin" rule holds even if the pre-checks were wrong or stale.
+// UPDATE_ROLE_SQL params: (newRole, targetId, newRole).  DELETE_USER_SQL params: (targetId).
+const UPDATE_ROLE_SQL =
+  "UPDATE users SET role = ? WHERE id = ? AND (role <> 'admin' OR ? = 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)";
+const DELETE_USER_SQL =
+  "DELETE FROM users WHERE id = ? AND (role <> 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)";
+
 // Defence in depth for writes: append this fixed SQL fragment (and its params) to an
 // UPDATE/DELETE on loans so the statement itself only matches rows the user may change,
 // even if the earlier check were ever bypassed or the row changed in between.
-// Staff: no extra restriction. Everyone else: only their own rows.
+// Staff: no extra restriction. Everyone else: only their own rows, and (SEC-04) only while pending.
 function loanWriteScope(user) {
   if (isStaff(user)) return { sql: '', params: [] };
-  return { sql: ' AND user_id = ?', params: [user && user.id] };
+  return { sql: ' AND user_id = ? AND status = ?', params: [user && user.id, 'pending'] };
 }
 
-module.exports = { isStaff, parseLoanId, canAccessLoan, denyLoan, requireLoanAccess, loanWriteScope };
+module.exports = {
+  // SEC-03
+  isStaff, parseId, parseLoanId, canAccessLoan, denyLoan, requireLoanAccess, loanWriteScope,
+  // SEC-04
+  sendRefusal, checkRoleValue, checkLoanStatusValue, checkLoanTransition,
+  canModifyLoan, requireLoanModifiable, requireCurrentRole,
+  checkRoleChange, checkUserDelete, UPDATE_ROLE_SQL, DELETE_USER_SQL,
+};

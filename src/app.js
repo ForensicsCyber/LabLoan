@@ -6,7 +6,13 @@ const { createSessionSecurity } = require('./security/session');
 const { csrfProtection, keepCsrfTokenAcrossRegenerate } = require('./security/csrf');
 const { applySecurityHeaders } = require('./security/headers');
 // SEC-03: object-level access control on loans.
-const { isStaff, denyLoan, requireLoanAccess, loanWriteScope } = require('./security/access');
+// SEC-04: role and workflow rules (status transitions, role/user changes, pending-only student edits).
+const {
+  isStaff, denyLoan, requireLoanAccess, loanWriteScope,
+  parseId, sendRefusal, checkRoleValue, checkLoanStatusValue, checkLoanTransition,
+  requireLoanModifiable, requireCurrentRole,
+  checkRoleChange, checkUserDelete, UPDATE_ROLE_SQL, DELETE_USER_SQL,
+} = require('./security/access');
 
 // SEC-05: validates SESSION_SECRET and timeouts; throws (app refuses to start) if invalid.
 const sessions = createSessionSecurity();
@@ -181,18 +187,20 @@ app.post('/loans', requireLogin, (req, res) => {
 
 // SEC-03: every route below that takes a loan id runs requireLoanAccess first.
 // It answers 404 (same page as "not found") unless the user owns the loan or is staff.
+// SEC-04: the edit/update/delete routes then run requireLoanModifiable, which refuses (403)
+// a student's attempt to change a loan that is no longer pending.
 app.get('/loans/:id', requireLogin, requireLoanAccess, (req, res) => {
   const loan = db.prepare(`${loanQuery} WHERE l.id = ?`).get(req.loan.id);
   if (!loan) return denyLoan(res);
   res.render('loan_detail', { title: `Loan #${loan.id}`, loan });
 });
 
-app.get('/loans/:id/edit', requireLogin, requireLoanAccess, (req, res) => {
+app.get('/loans/:id/edit', requireLogin, requireLoanAccess, requireLoanModifiable, (req, res) => {
   const equipment = db.prepare('SELECT * FROM equipment ORDER BY name').all();
   res.render('loan_form', { title: 'Edit loan request', loan: req.loan, equipment });
 });
 
-app.post('/loans/:id', requireLogin, requireLoanAccess, (req, res) => {
+app.post('/loans/:id', requireLogin, requireLoanAccess, requireLoanModifiable, (req, res) => {
   const { equipment_id, start_date, end_date, purpose } = req.body;
   const scope = loanWriteScope(req.session.user);
   const result = db
@@ -203,7 +211,7 @@ app.post('/loans/:id', requireLogin, requireLoanAccess, (req, res) => {
   res.redirect(`/loans/${req.loan.id}`);
 });
 
-app.post('/loans/:id/delete', requireLogin, requireLoanAccess, (req, res) => {
+app.post('/loans/:id/delete', requireLogin, requireLoanAccess, requireLoanModifiable, (req, res) => {
   const scope = loanWriteScope(req.session.user);
   const result = db
     .prepare(`DELETE FROM loans WHERE id = ?${scope.sql}`)
@@ -213,14 +221,42 @@ app.post('/loans/:id/delete', requireLogin, requireLoanAccess, (req, res) => {
   res.redirect('/loans');
 });
 
-// Staff decision: approve / reject / mark returned (staff-only, so SEC-03 gives staff access to every loan here)
-app.post('/loans/:id/status', requireLogin, requireRole('technician', 'admin'), (req, res) => {
-  const { status } = req.body;
-  const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
+// SEC-04: staff decision (approve / reject / mark returned).
+// - Caller must currently be a technician or admin in the database (not just in the session).
+// - The new status must be a known value (400), and the move from the loan's CURRENT status
+//   must be pending -> approved|rejected or approved -> returned (409 otherwise).
+// - The UPDATE only matches if the status is still the one we checked, and the equipment
+//   update happens in the same transaction, so a refused or failed change leaves nothing half-done.
+app.post('/loans/:id/status', requireLogin, requireCurrentRole('technician', 'admin'), (req, res) => {
+  const valueVerdict = checkLoanStatusValue(req.body.status);
+  if (!valueVerdict.ok) return sendRefusal(res, valueVerdict);
+  const status = req.body.status;
+
+  const id = parseId(req.params.id);
+  const loan = id === null ? undefined : db.prepare('SELECT * FROM loans WHERE id = ?').get(id);
   if (!loan) return res.status(404).render('error', { title: 'Not found', message: 'Loan not found.' });
-  db.prepare('UPDATE loans SET status = ? WHERE id = ?').run(status, loan.id);
-  if (status === 'approved') db.prepare("UPDATE equipment SET status='on_loan' WHERE id=?").run(loan.equipment_id);
-  if (status === 'returned') db.prepare("UPDATE equipment SET status='available' WHERE id=?").run(loan.equipment_id);
+
+  const moveVerdict = checkLoanTransition(loan.status, status);
+  if (!moveVerdict.ok) return sendRefusal(res, moveVerdict);
+
+  let changed = 0;
+  db.exec('BEGIN');
+  try {
+    changed = Number(db.prepare('UPDATE loans SET status = ? WHERE id = ? AND status = ?')
+      .run(status, loan.id, loan.status).changes);
+    if (changed === 1) {
+      if (status === 'approved') db.prepare("UPDATE equipment SET status='on_loan' WHERE id=?").run(loan.equipment_id);
+      if (status === 'returned') db.prepare("UPDATE equipment SET status='available' WHERE id=?").run(loan.equipment_id);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  if (changed !== 1) {
+    return res.status(409).render('error', { title: 'Not allowed', message: 'This loan was changed by someone else. Please reload.' });
+  }
+
   flash(req, 'success', `Loan marked as ${status}.`);
   res.redirect(`/loans/${loan.id}`);
 });
@@ -231,14 +267,44 @@ app.get('/admin/users', requireLogin, requireRole('admin'), (req, res) => {
   res.render('users', { title: 'Users', users });
 });
 
-app.post('/admin/users/:id/role', requireLogin, requireRole('admin'), (req, res) => {
-  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(req.body.role, req.params.id);
+const countAdmins = () => db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin'").get().n;
+
+// SEC-04: only a current admin may change roles. The role must be a known value (400); an
+// admin cannot change their own role; the last admin cannot be demoted (the SQL guard repeats this).
+app.post('/admin/users/:id/role', requireLogin, requireCurrentRole('admin'), (req, res) => {
+  const role = req.body.role;
+  const valueVerdict = checkRoleValue(role);
+  if (!valueVerdict.ok) return sendRefusal(res, valueVerdict);
+
+  const id = parseId(req.params.id);
+  const target = id === null ? undefined : db.prepare('SELECT id, role FROM users WHERE id = ?').get(id);
+  if (!target) return res.status(404).render('error', { title: 'Not found', message: 'User not found.' });
+
+  const verdict = checkRoleChange(req.actor, target, role, countAdmins());
+  if (!verdict.ok) return sendRefusal(res, verdict);
+
+  const result = db.prepare(UPDATE_ROLE_SQL).run(role, target.id, role);
+  if (Number(result.changes) === 0) {
+    return res.status(409).render('error', { title: 'Not allowed', message: 'The last admin cannot be demoted.' });
+  }
   flash(req, 'success', 'Role updated.');
   res.redirect('/admin/users');
 });
 
-app.post('/admin/users/:id/delete', requireLogin, requireRole('admin'), (req, res) => {
-  db.prepare('DELETE FROM users WHERE id = ?').run(req.params.id);
+// SEC-04: only a current admin may delete users. Nobody can delete their own account and the
+// last admin cannot be deleted (the SQL guard repeats this).
+app.post('/admin/users/:id/delete', requireLogin, requireCurrentRole('admin'), (req, res) => {
+  const id = parseId(req.params.id);
+  const target = id === null ? undefined : db.prepare('SELECT id, role FROM users WHERE id = ?').get(id);
+  if (!target) return res.status(404).render('error', { title: 'Not found', message: 'User not found.' });
+
+  const verdict = checkUserDelete(req.actor, target, countAdmins());
+  if (!verdict.ok) return sendRefusal(res, verdict);
+
+  const result = db.prepare(DELETE_USER_SQL).run(target.id);
+  if (Number(result.changes) === 0) {
+    return res.status(409).render('error', { title: 'Not allowed', message: 'The last admin cannot be deleted.' });
+  }
   flash(req, 'success', 'User deleted.');
   res.redirect('/admin/users');
 });
