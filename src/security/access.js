@@ -16,8 +16,13 @@
 // "you may not do that" answers 403. The SQL guards (UPDATE_ROLE_SQL, DELETE_USER_SQL,
 // loanWriteScope) repeat the key rules inside the statement itself, so they still hold if
 // an earlier check is bypassed or the data changed in between.
+//
+// SEC-08: every refusal made here (404 "not found / not yours", 403 not modifiable, 403 role)
+// is logged as an access_denied event with the real reason. The reason is written to the
+// server log only; the client still gets exactly the same page as before.
 
 const db = require('../db');
+const { EVENTS, RESULTS, logSecurityEvent } = require('./logger');
 
 const STAFF_ROLES = new Set(['technician', 'admin']);
 
@@ -55,7 +60,11 @@ function canAccessLoan(user, loan) {
 }
 
 // The single response used for "not found" AND "not yours", so the two cannot be told apart.
-function denyLoan(res) {
+// SEC-08: logs access_denied first. `reason`/`details` only reach the log, never the page.
+// res.req is the request (Express sets it on every response), so existing denyLoan(res) calls
+// keep working and are logged too.
+function denyLoan(res, reason = 'loan_not_found_or_not_owner', details = {}) {
+  logSecurityEvent(res.req, EVENTS.ACCESS_DENIED, RESULTS.DENIED, { ...details, httpStatus: 404, reason });
   return res.status(404).render('error', { title: 'Not found', message: 'Loan not found.' });
 }
 
@@ -65,7 +74,14 @@ function denyLoan(res) {
 function requireLoanAccess(req, res, next) {
   const id = parseId(req.params.id);
   const loan = id === null ? undefined : db.prepare('SELECT * FROM loans WHERE id = ?').get(id);
-  if (!canAccessLoan(req.session && req.session.user, loan)) return denyLoan(res);
+  const user = req.session && req.session.user;
+  if (!canAccessLoan(user, loan)) {
+    let reason = 'not_loan_owner';
+    if (id === null) reason = 'invalid_loan_id';
+    else if (!loan) reason = 'loan_not_found';
+    else if (!user) reason = 'not_signed_in';
+    return denyLoan(res, reason, { pathId: req.params.id, loanId: id, loanOwnerId: loan ? loan.user_id : undefined });
+  }
   req.loan = loan;
   next();
 }
@@ -118,6 +134,10 @@ function canModifyLoan(user, loan) {
 // Route middleware: run after requireLoanAccess on every loan edit/delete route.
 function requireLoanModifiable(req, res, next) {
   if (!canModifyLoan(req.session && req.session.user, req.loan)) {
+    logSecurityEvent(req, EVENTS.ACCESS_DENIED, RESULTS.DENIED, {
+      httpStatus: 403, reason: 'loan_not_modifiable',
+      loanId: req.loan ? req.loan.id : null, loanStatus: req.loan ? req.loan.status : null,
+    });
     return res.status(403).render('error', {
       title: 'Not allowed',
       message: 'Only pending loan requests can be changed.',
@@ -137,6 +157,10 @@ function requireCurrentRole(...roles) {
       ? db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(sessionUser.id)
       : undefined;
     if (!row || !roles.includes(row.role)) {
+      logSecurityEvent(req, EVENTS.ACCESS_DENIED, RESULTS.DENIED, {
+        httpStatus: 403, reason: row ? 'role_not_permitted' : 'account_not_found',
+        role: row ? row.role : null, requiredRoles: roles,
+      });
       return res.status(403).render('error', { title: 'Forbidden', message: 'You do not have access to this page.' });
     }
     sessionUser.role = row.role;

@@ -21,10 +21,13 @@
 //   ./access before any lookup. A malformed id cannot name a record, so it gets the same 404
 //   as a missing one (this keeps SEC-03's "not found" == "not yours" behaviour).
 // - The _csrf field is checked by SEC-06 (csrf.js) before this layer runs.
+// - SEC-08: every refusal is logged as a validation_failure event with the schema name and the
+//   NAMES of the fields that failed. Submitted values are never logged (they may be passwords).
 
 const db = require('../db');
 const { parseId } = require('./access');
 const { validatePassword } = require('./password');
+const { EVENTS, RESULTS, logSecurityEvent } = require('./logger');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_LOAN_DAYS = 30;
@@ -296,6 +299,9 @@ const SCHEMAS = Object.freeze({
   },
 });
 
+// SEC-08: schema object -> its name in SCHEMAS, for the log.
+const SCHEMA_NAMES = new Map(Object.entries(SCHEMAS).map(([name, schema]) => [schema, name]));
+
 // ---------------------------------------------------------------------------------------
 // Running a schema
 // ---------------------------------------------------------------------------------------
@@ -326,7 +332,15 @@ function sendFieldErrors(req, res, errors) {
 function validateRequest(schema, onInvalid = sendFieldErrors) {
   return function validationLayer(req, res, next) {
     const result = runSchema(schema, req[schema.source]);
-    if (!result.ok) return onInvalid(req, res, result.errors);
+    if (!result.ok) {
+      const answer = onInvalid(req, res, result.errors);
+      // Logged after onInvalid so httpStatus is the status actually sent (400, or 404 for a
+      // malformed path id).
+      logSecurityEvent(req, EVENTS.VALIDATION_FAILURE, RESULTS.FAILURE, {
+        httpStatus: res.statusCode, schema: SCHEMA_NAMES.get(schema) || 'unnamed', fields: Object.keys(result.errors),
+      });
+      return answer;
+    }
     req.valid = result.values;
     next();
   };
