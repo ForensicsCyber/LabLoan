@@ -1,19 +1,27 @@
 <%- include('partials/header') %>
+<% const fieldErrors = locals.errors || {}; %>
 <header class="page-head"><h1><%= title %></h1></header>
 <form method="post" action="<%= loan.id ? '/loans/' + loan.id : '/loans' %>" class="form panel"><%- include('partials/csrf') %>
+  <% if (Object.keys(fieldErrors).length > 0) { %>
+    <p role="alert" class="hint">Nothing was saved. Please correct the fields marked below.</p>
+  <% } %>
   <label>Equipment
-    <select name="equipment_id" required>
+    <select name="equipment_id" required aria-invalid="<%= fieldErrors.equipment_id ? 'true' : 'false' %>" aria-describedby="equipment_id-error">
       <option value="">Choose an item</option>
       <% equipment.forEach(function (e) { %>
         <option value="<%= e.id %>" <%= Number(loan.equipment_id) === e.id ? 'selected' : '' %>><%= e.name %></option>
       <% }) %>
     </select>
   </label>
+  <% if (fieldErrors.equipment_id) { %><p class="hint field-error" id="equipment_id-error"><%= fieldErrors.equipment_id %></p><% } %>
   <div class="pair">
-    <label>Collect on <input type="date" name="start_date" value="<%= loan.start_date || '' %>" required></label>
-    <label>Return by <input type="date" name="end_date" value="<%= loan.end_date || '' %>" required></label>
+    <label>Collect on <input type="date" name="start_date" value="<%= loan.start_date || '' %>" required aria-invalid="<%= fieldErrors.start_date ? 'true' : 'false' %>" aria-describedby="start_date-error"></label>
+    <label>Return by <input type="date" name="end_date" value="<%= loan.end_date || '' %>" required aria-invalid="<%= fieldErrors.end_date ? 'true' : 'false' %>" aria-describedby="end_date-error"></label>
   </div>
-  <label>What is it for? <textarea name="purpose" rows="3"><%= loan.purpose || '' %></textarea></label>
+  <% if (fieldErrors.start_date) { %><p class="hint field-error" id="start_date-error"><%= fieldErrors.start_date %></p><% } %>
+  <% if (fieldErrors.end_date) { %><p class="hint field-error" id="end_date-error"><%= fieldErrors.end_date %></p><% } %>
+  <label>What is it for? <textarea name="purpose" rows="3" maxlength="500" aria-invalid="<%= fieldErrors.purpose ? 'true' : 'false' %>" aria-describedby="purpose-error"><%= loan.purpose || '' %></textarea></label>
+  <% if (fieldErrors.purpose) { %><p class="hint field-error" id="purpose-error"><%= fieldErrors.purpose %></p><% } %>
   <div class="actions"><button class="btn btn-dark"><%= loan.id ? 'Save changes' : 'Send request' %></button><a class="btn btn-ghost" href="/loans">Cancel</a></div>
 </form>
 <%- include('partials/footer') %>
