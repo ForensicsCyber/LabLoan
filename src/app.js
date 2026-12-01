@@ -5,9 +5,11 @@ const db = require('./db');
 const { createSessionSecurity } = require('./security/session');
 const { csrfProtection, keepCsrfTokenAcrossRegenerate } = require('./security/csrf');
 const { applySecurityHeaders } = require('./security/headers');
+const { createLockoutProtection } = require('./security/lockout');
 
 // SEC-05: validates SESSION_SECRET and timeouts; throws (app refuses to start) if invalid.
 const sessions = createSessionSecurity();
+const lockout = createLockoutProtection();
 
 const app = express();
 // SEC-06: first, so every response (static files and error pages too) gets the headers.
@@ -49,13 +51,29 @@ const isStaff = (u) => u && (u.role === 'technician' || u.role === 'admin');
 app.get('/', (req, res) => res.redirect(req.session.user ? '/dashboard' : '/login'));
 
 app.get('/login', (req, res) => res.render('login', { title: 'Sign in' }));
-app.post('/login', (req, res, next) => {
-  const { username, password } = req.body;
+app.post('/login', lockout.rateLimit, (req, res, next) => {
+  const username = typeof req.body.username === 'string' ? req.body.username : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+
   const u = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
-  if (!u || !verifyPassword(typeof password === 'string' ? password : '', u.password_hash)) {
+  const accountLocked = lockout.isLocked(username);
+
+  // Compare against a dummy hash as well as the real hash. Unknown usernames
+  // perform two dummy comparisons, keeping the expensive work similar for both
+  // unknown usernames and known usernames with incorrect passwords.
+  const passwordMatches = u
+    ? verifyPassword(password, u.password_hash)
+    : verifyPassword(password, lockout.dummyPasswordHash);
+  verifyPassword(password, lockout.dummyPasswordHash);
+
+  if (!u || accountLocked || !passwordMatches) {
+    if (u && !accountLocked) lockout.recordFailure(username);
     flash(req, 'error', 'Invalid username or password.');
     return res.redirect('/login');
   }
+
+  lockout.resetFailures(username);
+
   const user = { id: u.id, username: u.username, full_name: u.full_name, role: u.role };
   const restoreCsrfToken = keepCsrfTokenAcrossRegenerate(req);
   sessions.establishSession(req, user, (err) => {
