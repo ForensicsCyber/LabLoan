@@ -2,6 +2,10 @@
 <header class="page-head"><h1><%= title %></h1></header>
 <section class="panel">
   <pre class="err"><%= message %></pre>
+  <%# SEC-08: the request's reference ID; the same ID is on this request's lines in the server log. %>
+  <% if (locals.referenceId) { %>
+  <p class="ref">Reference ID: <code><%= locals.referenceId %></code></p>
+  <% } %>
   <div class="actions"><a class="btn" href="/">Go to overview</a></div>
 </section>
 <%- include('partials/footer') %>

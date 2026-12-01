@@ -4,6 +4,8 @@
 // POST form as a hidden "_csrf" field, and checked on every state-changing request.
 
 const crypto = require('crypto');
+// SEC-08: refused requests are logged as csrf_failure (reason only; never a token value).
+const { EVENTS, RESULTS, logSecurityEvent } = require('./logger');
 
 const TOKEN_BYTES = 32;                     // 256 bits from the CSPRNG
 const TOKEN_LENGTH = TOKEN_BYTES * 2;       // hex encoding
@@ -33,7 +35,16 @@ function tokensMatch(expected, submitted) {
   return crypto.timingSafeEqual(a, b);
 }
 
-function reject(req, res) {
+// SEC-08: why the check failed, for the log. Describes the token; never contains it.
+function failureReason(expected, submitted) {
+  if (!isWellFormed(expected)) return 'no_token_in_session';
+  if (submitted === undefined) return 'token_missing';
+  if (typeof submitted !== 'string') return 'token_not_single_value';
+  return 'token_mismatch';
+}
+
+function reject(req, res, reason) {
+  logSecurityEvent(req, EVENTS.CSRF_FAILURE, RESULTS.DENIED, { httpStatus: 403, reason });
   // user and flash are passed explicitly so the error page renders correctly whatever
   // runs after this middleware; csrfToken is already in res.locals for the sign-out form.
   res.status(403).render('error', {
@@ -59,7 +70,7 @@ function csrfProtection(req, res, next) {
   // Token is accepted from the form body only, never from the query string (URLs leak
   // into logs, history and Referer headers).
   const submitted = req.body ? req.body[FIELD_NAME] : undefined;
-  if (!tokensMatch(expected, submitted)) return reject(req, res);
+  if (!tokensMatch(expected, submitted)) return reject(req, res, failureReason(expected, submitted));
   next();
 }
 
@@ -79,4 +90,4 @@ module.exports = {
   tokensMatch,
   FIELD_NAME,
   SESSION_KEY,
-};
+};

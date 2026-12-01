@@ -1,16 +1,24 @@
 <%- include('partials/header') %>
+<% const fieldErrors = locals.errors || {}; %>
 <header class="page-head"><h1><%= title %></h1></header>
 <form method="post" action="<%= item.id ? '/equipment/' + item.id : '/equipment' %>" class="form panel"><%- include('partials/csrf') %>
-  <label>Name <input name="name" value="<%= item.name || '' %>" required></label>
-  <label>Category <input name="category" value="<%= item.category || '' %>" required></label>
-  <label>Description <textarea name="description" rows="3"><%= item.description || '' %></textarea></label>
+  <% if (Object.keys(fieldErrors).length > 0) { %>
+    <p role="alert" class="hint">Nothing was saved. Please correct the fields marked below.</p>
+  <% } %>
+  <label>Name <input name="name" value="<%= item.name || '' %>" maxlength="100" required aria-invalid="<%= fieldErrors.name ? 'true' : 'false' %>" aria-describedby="name-error"></label>
+  <% if (fieldErrors.name) { %><p class="hint field-error" id="name-error"><%= fieldErrors.name %></p><% } %>
+  <label>Category <input name="category" value="<%= item.category || '' %>" maxlength="50" required aria-invalid="<%= fieldErrors.category ? 'true' : 'false' %>" aria-describedby="category-error"></label>
+  <% if (fieldErrors.category) { %><p class="hint field-error" id="category-error"><%= fieldErrors.category %></p><% } %>
+  <label>Description <textarea name="description" rows="3" maxlength="500" aria-invalid="<%= fieldErrors.description ? 'true' : 'false' %>" aria-describedby="description-error"><%= item.description || '' %></textarea></label>
+  <% if (fieldErrors.description) { %><p class="hint field-error" id="description-error"><%= fieldErrors.description %></p><% } %>
   <label>Status
-    <select name="status">
+    <select name="status" aria-invalid="<%= fieldErrors.status ? 'true' : 'false' %>" aria-describedby="status-error">
       <% [['available','Available'],['on_loan','On loan'],['maintenance','In maintenance']].forEach(function (s) { %>
         <option value="<%= s[0] %>" <%= item.status === s[0] ? 'selected' : '' %>><%= s[1] %></option>
       <% }) %>
     </select>
   </label>
+  <% if (fieldErrors.status) { %><p class="hint field-error" id="status-error"><%= fieldErrors.status %></p><% } %>
   <div class="actions"><button class="btn btn-dark">Save equipment</button><a class="btn btn-ghost" href="/equipment">Cancel</a></div>
 </form>
 <%- include('partials/footer') %>
