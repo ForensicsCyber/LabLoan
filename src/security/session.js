@@ -60,11 +60,13 @@ function createSessionSecurity(env = process.env) {
     // nothing is saved or sent. 'keep' makes that leave the stored session alone; 'destroy'
     // would let any forged request sign the victim out.
     unset: 'keep',
-    // The cookie is refreshed on each response. It lives long enough that an expired
-    // session can still be recognised and explained; the real limits are enforced
-    // server-side by enforceTimeouts below.
+    // SEC-05 (T-07): browser-session cookie. No maxAge/expires, so the browser sends no
+    // Expires/Max-Age and drops the cookie when it closes (a shared lab PC does not stay
+    // signed in). While the browser stays open the cookie is still there, so an expired
+    // session is still recognised and explained; the idle and absolute limits are enforced
+    // server-side by enforceTimeouts below and do not depend on the cookie's lifetime.
     rolling: true,
-    cookie: { ...cookieAttributes, maxAge: Math.max(config.idleMs, config.absoluteMs) },
+    cookie: { ...cookieAttributes },
   });
 
   // Server-side idle and absolute timeouts for signed-in sessions.
