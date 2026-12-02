@@ -364,6 +364,9 @@ app.post('/loans/:id/delete', requireLogin, validateRequest(SCHEMAS.noFields),
 //   must be pending -> approved|rejected or approved -> returned (409 otherwise).
 // - The UPDATE only matches if the status is still the one we checked, and the equipment
 //   update happens in the same transaction, so a refused or failed change leaves nothing half-done.
+// - Approval also needs the equipment to be 'available' RIGHT NOW: the equipment UPDATE inside the
+//   transaction only matches an available item. If it matches nothing, the whole transaction is
+//   rolled back (the loan stays as it was) and the answer is 409.
 // SEC-07: the status value is checked by the validation layer before requireCurrentRole's lookup;
 // SEC-04's own value check stays in place as a second line.
 // SEC-08: every outcome after the role check is logged as loan_status_change (success or failure).
@@ -395,19 +398,35 @@ app.post('/loans/:id/status', requireLogin, validateRequest(SCHEMAS.loanStatus),
     }
 
     let changed = 0;
+    let equipmentTaken = true;
     db.exec('BEGIN');
     try {
       changed = Number(db.prepare('UPDATE loans SET status = ? WHERE id = ? AND status = ?')
         .run(status, loan.id, loan.status).changes);
       if (changed === 1) {
-        if (status === 'approved') db.prepare("UPDATE equipment SET status='on_loan' WHERE id=?").run(loan.equipment_id);
+        if (status === 'approved') {
+          // Approval only succeeds if the item is still available. The check is the UPDATE's own
+          // WHERE clause, so it is decided inside the transaction, not from an earlier read.
+          equipmentTaken = Number(db.prepare("UPDATE equipment SET status='on_loan' WHERE id=? AND status='available'")
+            .run(loan.equipment_id).changes) === 1;
+        }
         if (status === 'returned') db.prepare("UPDATE equipment SET status='available' WHERE id=?").run(loan.equipment_id);
       }
-      db.exec('COMMIT');
+      // If the item was not available, undo the loan status change too: nothing is half-applied.
+      db.exec(equipmentTaken ? 'COMMIT' : 'ROLLBACK');
     } catch (e) {
       db.exec('ROLLBACK');
       logOutcome(RESULTS.FAILURE, { ...loanDetails, httpStatus: 500, reason: 'database_error_rolled_back' });
       throw e;
+    }
+    if (!equipmentTaken) {
+      const item = db.prepare('SELECT status FROM equipment WHERE id = ?').get(loan.equipment_id);
+      logOutcome(RESULTS.FAILURE, {
+        ...loanDetails, httpStatus: 409, reason: 'equipment_not_available', equipmentStatus: item ? item.status : null,
+      });
+      return res.status(409).render('error', {
+        title: 'Not allowed', message: 'This item is no longer available, so the loan cannot be approved.',
+      });
     }
     if (changed !== 1) {
       logOutcome(RESULTS.FAILURE, { ...loanDetails, httpStatus: 409, reason: 'changed_concurrently' });
