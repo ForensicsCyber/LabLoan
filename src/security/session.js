@@ -56,6 +56,10 @@ function createSessionSecurity(env = process.env) {
     secret: config.secret,
     resave: false,
     saveUninitialized: false,
+    // SEC-06: csrf.js detaches the session (req.session = null) from a refused request so
+    // nothing is saved or sent. 'keep' makes that leave the stored session alone; 'destroy'
+    // would let any forged request sign the victim out.
+    unset: 'keep',
     // The cookie is refreshed on each response. It lives long enough that an expired
     // session can still be recognised and explained; the real limits are enforced
     // server-side by enforceTimeouts below.

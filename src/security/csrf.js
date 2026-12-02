@@ -45,12 +45,20 @@ function failureReason(expected, submitted) {
 
 function reject(req, res, reason) {
   logSecurityEvent(req, EVENTS.CSRF_FAILURE, RESULTS.DENIED, { httpStatus: 403, reason });
+  const user = (req.session && req.session.user) || null;
+  // A refused request must leave the session exactly as it was. express-session saves,
+  // touches and sends Set-Cookie from its response hooks, and skips all three when
+  // req.session is null; with unset: 'keep' (session.js) the stored session is untouched.
+  // Without this, a forged cross-site POST (no cookie under SameSite=Lax) got a brand-new
+  // session whose cookie replaced the victim's, and rolling: true re-sent and touched an
+  // existing session on every refused request.
+  req.session = null;
   // user and flash are passed explicitly so the error page renders correctly whatever
   // runs after this middleware; csrfToken is already in res.locals for the sign-out form.
   res.status(403).render('error', {
     title: 'Forbidden',
     message: REJECT_MESSAGE,
-    user: (req.session && req.session.user) || null,
+    user,
     flash: null,
   });
 }
@@ -90,4 +98,4 @@ module.exports = {
   tokensMatch,
   FIELD_NAME,
   SESSION_KEY,
-};
+};
