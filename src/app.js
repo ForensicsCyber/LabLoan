@@ -104,6 +104,20 @@ function renderLoanForm(res, status, loan, errors = {}, keepEquipmentId = null) 
 }
 
 // ---------- Auth ----------
+// SEC-08: SEC-02 lockout events. `account` is the database row, so the logged username is the
+// stored one, never the submitted text. lockedUntil is written as ISO 8601 UTC, like `time`.
+function logLockout(req, account, reason, state) {
+  const until = state ? new Date(state.lockedUntil) : null;
+  logSecurityEvent(req, EVENTS.LOCKOUT, RESULTS.BLOCKED, {
+    userId: account.id,
+    username: account.username,
+    reason,
+    failedAttempts: state ? state.failedAttempts : null,
+    // null rather than an exception if LOCKOUT_MINUTES is so large the time is not a valid date
+    lockedUntil: until && !Number.isNaN(until.getTime()) ? until.toISOString() : null,
+  });
+}
+
 app.get('/', (req, res) => res.redirect(req.session.user ? '/dashboard' : '/login'));
 
 app.get('/login', (req, res) => res.render('login', { title: 'Sign in' }));
@@ -128,7 +142,8 @@ app.post('/login',
     verifyPassword(password, lockout.dummyPasswordHash);
 
     if (!u || accountLocked || !passwordMatches) {
-      if (u && !accountLocked) lockout.recordFailure(username);
+      let failure;
+      if (u && !accountLocked) failure = lockout.recordFailure(username);
 
       // Log only the stored username for a real account, never untrusted input.
       logSecurityEvent(req, EVENTS.LOGIN_FAILURE, RESULTS.FAILURE, u
@@ -138,6 +153,11 @@ app.post('/login',
             reason: accountLocked ? 'account_locked' : 'wrong_password'
           }
         : { userId: null, reason: 'unknown_username' });
+
+      // SEC-08: lockout events, for a real account only. One line when this failure locks the
+      // account, and one each time a locked account is refused. The response below is unchanged.
+      if (u && accountLocked) logLockout(req, u, 'account_locked', lockout.lockState(username));
+      else if (failure && failure.lockedNow) logLockout(req, u, 'too_many_failures', failure);
 
       flash(req, 'error', 'Invalid username or password.');
       return res.redirect('/login');

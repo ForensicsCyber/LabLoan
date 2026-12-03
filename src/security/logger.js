@@ -28,9 +28,10 @@
 // The log file is opened when this module is first loaded. If logs/ cannot be created or the
 // file cannot be opened for appending, the require throws and the app refuses to start.
 //
-// SEC-02 (lockout): when an account is locked, or a locked account is refused, call
-//   logSecurityEvent(req, EVENTS.LOCKOUT, RESULTS.BLOCKED,
-//     { userId: u.id, username: u.username, reason: 'too_many_failures', failedAttempts, lockedUntil });
+// SEC-02 (lockout): POST /login in app.js logs EVENTS.LOCKOUT with RESULTS.BLOCKED, the account's
+//   userId and stored username, failedAttempts and lockedUntil (ISO 8601 UTC). The reason is
+//   'too_many_failures' when a failure locks the account, and 'account_locked' each time a locked
+//   account is refused.
 
 const fs = require('fs');
 const path = require('path');

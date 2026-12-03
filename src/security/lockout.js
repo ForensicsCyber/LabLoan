@@ -113,6 +113,23 @@ function createLockoutProtection(env = process.env) {
     }
 
     accountFailures.set(key, entry);
+
+    // SEC-08: report the outcome so the caller can log a lockout. lockedNow is true exactly
+    // when the threshold check above locked the account on this call. Counting and locking
+    // are unchanged.
+    return {
+      lockedNow: entry.failures >= config.threshold,
+      failedAttempts: entry.failures,
+      lockedUntil: entry.lockedUntil,
+    };
+  }
+
+  // SEC-08: read-only view of an account's entry, used to log the refusal of a locked account.
+  // Unlike isLocked() it never deletes or changes anything.
+  function lockState(username) {
+    if (!username) return null;
+    const entry = accountFailures.get(accountKey(username));
+    return entry ? { failedAttempts: entry.failures, lockedUntil: entry.lockedUntil } : null;
   }
 
   function resetFailures(username) {
@@ -125,6 +142,7 @@ function createLockoutProtection(env = process.env) {
     rateLimit,
     isLocked,
     recordFailure,
+    lockState,
     resetFailures,
   };
 }
