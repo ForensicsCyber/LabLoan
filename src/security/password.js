@@ -7,8 +7,9 @@ const path = require('node:path');
 const BCRYPT_COST = 12;
 
 // Common-password blocklist supplied for SEC-01. Comparisons are
-// Unicode-normalised and case-insensitive; passwords themselves are
-// never trimmed or altered before hashing.
+// Unicode-normalised and case-insensitive, and also check the password's
+// base (see commonPasswordBases); passwords themselves are never trimmed
+// or altered before hashing.
 const COMMON_PASSWORDS = new Set(
   fs.readFileSync(path.join(__dirname, 'common-passwords.txt'), 'utf8')
     .split(/\r?\n/)
@@ -19,6 +20,24 @@ const COMMON_PASSWORDS = new Set(
 
 function normaliseForComparison(value) {
   return value.normalize('NFKC').toLowerCase();
+}
+
+// A listed password with capitals, a trailing digit/symbol suffix or simple
+// substitutions ("P@ssw0rd2024!") is still that listed password. The base is
+// only ever compared as a whole against the list, so a long passphrase that
+// merely contains a listed word is not affected.
+const SUBSTITUTIONS = { 0: 'o', 3: 'e', 4: 'a', 5: 's', '@': 'a', $: 's' };
+const TRAILING_DIGITS_AND_SYMBOLS = /[^\p{L}]+$/u;
+
+function commonPasswordBases(comparablePassword) {
+  const stripped = comparablePassword.replace(TRAILING_DIGITS_AND_SYMBOLS, '');
+  const unsubstituted = stripped.replace(/[0345@$]/g, (c) => SUBSTITUTIONS[c]);
+  return [stripped, unsubstituted.replace(/1/g, 'i'), unsubstituted.replace(/1/g, 'l')];
+}
+
+function isCommonPassword(comparablePassword) {
+  return COMMON_PASSWORDS.has(comparablePassword) ||
+    commonPasswordBases(comparablePassword).some((base) => COMMON_PASSWORDS.has(base));
 }
 
 function validatePassword(password, username) {
@@ -40,7 +59,7 @@ function validatePassword(password, username) {
 
   const comparablePassword = normaliseForComparison(password);
 
-  if (COMMON_PASSWORDS.has(comparablePassword)) {
+  if (isCommonPassword(comparablePassword)) {
     errors.push('Choose a password that is not on the common-password list.');
   }
 
