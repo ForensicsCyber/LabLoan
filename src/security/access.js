@@ -71,16 +71,36 @@ function denyLoan(res, reason = 'loan_not_found_or_not_owner', details = {}) {
 // Route middleware for every /loans/:id route that reads or changes one loan.
 // Must run after requireLogin. On success it sets req.loan to the authorised row;
 // handlers must use req.loan.id (a validated integer), never req.params.id.
+// SEC-03 fix (F-SEC03-01): the caller's role is read from the DATABASE on every loan request,
+// not from the copy stored in the session at sign-in. Before this fix a demoted technician kept
+// staff access to every loan until the session expired, because this check trusted the session
+// role while SEC-04's requireCurrentRole re-read the database. currentUser() also refreshes the
+// session copy, so later checks on the same request (requireLoanModifiable, loanWriteScope)
+// see the same role. A deleted account returns { deleted: true } and is denied.
+function currentUser(req) {
+  const sessionUser = req.session && req.session.user;
+  if (!sessionUser || !Number.isInteger(sessionUser.id)) return null;
+  const row = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(sessionUser.id);
+  if (!row) return { deleted: true };
+  sessionUser.role = row.role;
+  return sessionUser;
+}
+
 function requireLoanAccess(req, res, next) {
   const id = parseId(req.params.id);
   const loan = id === null ? undefined : db.prepare('SELECT * FROM loans WHERE id = ?').get(id);
-  const user = req.session && req.session.user;
+  const current = currentUser(req);
+  const user = current && !current.deleted ? current : null;
   if (!canAccessLoan(user, loan)) {
     let reason = 'not_loan_owner';
     if (id === null) reason = 'invalid_loan_id';
     else if (!loan) reason = 'loan_not_found';
+    else if (current && current.deleted) reason = 'account_not_found';
     else if (!user) reason = 'not_signed_in';
-    return denyLoan(res, reason, { pathId: req.params.id, loanId: id, loanOwnerId: loan ? loan.user_id : undefined });
+    return denyLoan(res, reason, {
+      pathId: req.params.id, loanId: id, loanOwnerId: loan ? loan.user_id : undefined,
+      role: user ? user.role : null,
+    });
   }
   req.loan = loan;
   next();
@@ -212,7 +232,7 @@ function loanWriteScope(user) {
 
 module.exports = {
   // SEC-03
-  isStaff, parseId, parseLoanId, canAccessLoan, denyLoan, requireLoanAccess, loanWriteScope,
+  isStaff, parseId, parseLoanId, canAccessLoan, denyLoan, requireLoanAccess, loanWriteScope, currentUser,
   // SEC-04
   sendRefusal, checkRoleValue, checkLoanStatusValue, checkLoanTransition,
   canModifyLoan, requireLoanModifiable, requireCurrentRole,
